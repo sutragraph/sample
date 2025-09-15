@@ -28,9 +28,10 @@ logger = logging.getLogger(__name__)
 
 class InventoryItem:
     """Represents an inventory item"""
-    def __init__(self, product_id: str, name: str, stock: int, reserved: int = 0):
+    def __init__(self, product_id: str, name: str, price: float, stock: int, reserved: int = 0):
         self.product_id = product_id
         self.name = name
+        self.price = price
         self.stock = stock
         self.reserved = reserved
 
@@ -41,56 +42,44 @@ class InventoryItem:
 
     def to_dict(self) -> Dict[str, Any]:
         return {
-            'product_id': self.product_id,
-            'name': self.name,
-            'stock': self.stock,
-            'reserved': self.reserved,
-            'available': self.available
+            'productId': self.product_id,
+            'productName': self.name,
+            'price': self.price,
+            'quantity': self.stock,
+            'reservedQuantity': self.reserved,
+            'reorderLevel': 5,
+            'lastUpdated': datetime.now().isoformat()
         }
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> 'InventoryItem':
         return cls(
-            product_id=data['product_id'],
-            name=data['name'],
-            stock=data['stock'],
-            reserved=data.get('reserved', 0)
+            product_id=data['productId'],
+            name=data['productName'],
+            price=data['price'],
+            stock=data['quantity'],
+            reserved=data.get('reservedQuantity', 0)
         )
 
 class InventoryDatabase:
     """Simple JSON-based inventory database"""
 
-    def __init__(self, db_path: str = 'data/inventory.json'):
+    def __init__(self, db_path: str = '../data/inventory.json'):
         self.db_path = Path(db_path)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self.inventory: Dict[str, InventoryItem] = {}
         self._initialize_db()
 
     def _initialize_db(self) -> None:
-        """Initialize database with default inventory"""
+        """Initialize database from inventory file"""
         try:
-            if self.db_path.exists():
-                self._load_from_file()
-            else:
-                self._create_default_inventory()
-                self._save_to_file()
+            self._load_from_file()
             logger.info(f"📁 Inventory database initialized with {len(self.inventory)} items")
         except Exception as e:
             logger.error(f"❌ Error initializing database: {e}")
             raise
 
-    def _create_default_inventory(self) -> None:
-        """Create default inventory items"""
-        default_items = [
-            InventoryItem('1', 'Laptop', 10),
-            InventoryItem('2', 'Mouse', 25),
-            InventoryItem('3', 'Keyboard', 15),
-            InventoryItem('4', 'Monitor', 8),
-            InventoryItem('5', 'Headphones', 20)
-        ]
 
-        for item in default_items:
-            self.inventory[item.name.lower()] = item
 
     def _load_from_file(self) -> None:
         """Load inventory from JSON file"""
@@ -105,7 +94,7 @@ class InventoryDatabase:
         """Save inventory to JSON file"""
         data = {
             'inventory': [item.to_dict() for item in self.inventory.values()],
-            'last_updated': datetime.now().isoformat()
+            'lastUpdated': datetime.now().isoformat()
         }
 
         with open(self.db_path, 'w') as f:

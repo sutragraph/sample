@@ -10,14 +10,14 @@ import {
   OrderDatabase,
   OrderCreatedEvent,
   OrderStatusUpdateEvent,
-  DEFAULT_PRODUCTS,
   Product,
+  loadProducts,
 } from "./models";
 import { orderMessaging } from "./messaging";
 
 const app = express();
 const PORT = process.env.PORT || 3001;
-const DB_FILE = path.join(__dirname, "../data/orders.json");
+const DB_FILE = path.join(__dirname, "../../data/orders.json");
 
 // Middleware
 app.use(express.json());
@@ -55,9 +55,14 @@ app.use((err: Error, req: Request, res: Response, next: NextFunction) => {
 
 class OrderService {
   private dbPath: string;
+  private products: Product[] = [];
 
   constructor(dbPath: string) {
     this.dbPath = dbPath;
+  }
+
+  async initialize(): Promise<void> {
+    this.products = await loadProducts();
   }
 
   async initializeDatabase(): Promise<void> {
@@ -116,7 +121,7 @@ class OrderService {
     const db = await this.loadDatabase();
 
     // Find product in catalog
-    const product = DEFAULT_PRODUCTS.find(
+    const product = this.products.find(
       (p) => p.name.toLowerCase() === request.productName.toLowerCase(),
     );
 
@@ -213,7 +218,7 @@ class OrderService {
   }
 
   getProductCatalog(): Product[] {
-    return DEFAULT_PRODUCTS;
+    return this.products;
   }
 }
 
@@ -318,7 +323,8 @@ async function startServer() {
   try {
     console.log("🚀 Starting Order Service...");
 
-    // Initialize database
+    // Initialize service and database
+    await orderService.initialize();
     await orderService.initializeDatabase();
 
     // Connect to RabbitMQ

@@ -1,9 +1,12 @@
+import fs from "fs/promises";
+import path from "path";
+
 export enum OrderStatus {
-  PENDING = 'pending',
-  PROCESSING = 'processing',
-  FULFILLED = 'fulfilled',
-  FAILED = 'failed',
-  CANCELLED = 'cancelled'
+  PENDING = "pending",
+  PROCESSING = "processing",
+  FULFILLED = "fulfilled",
+  FAILED = "failed",
+  CANCELLED = "cancelled",
 }
 
 export interface Product {
@@ -70,11 +73,14 @@ export interface OrderDatabase {
   lastId: number;
 }
 
-// Default product catalog for demo purposes
-export const DEFAULT_PRODUCTS: Product[] = [
-  { id: '1', name: 'Laptop', price: 999.99 },
-  { id: '2', name: 'Mouse', price: 29.99 },
-  { id: '3', name: 'Keyboard', price: 79.99 },
-  { id: '4', name: 'Monitor', price: 299.99 },
-  { id: '5', name: 'Headphones', price: 149.99 }
-];
+// Load product catalog from inventory data
+export async function loadProducts(): Promise<Product[]> {
+  const inventoryPath = path.join(__dirname, "../../data/inventory.json");
+  const data = await fs.readFile(inventoryPath, "utf-8");
+  const inventoryData = JSON.parse(data);
+  return inventoryData.inventory.map((item: any) => ({
+    id: item.productId,
+    name: item.productName,
+    price: item.price,
+  }));
+}

@@ -1,0 +1,50 @@
+{
+  "inventory": [
+    {
+      "productId": "1",
+      "productName": "Laptop",
+      "price": 999.99,
+      "quantity": 25,
+      "reservedQuantity": 0,
+      "reorderLevel": 5,
+      "lastUpdated": "2025-09-13T18:02:21.732433"
+    },
+    {
+      "productId": "2",
+      "productName": "Mouse",
+      "price": 29.99,
+      "quantity": 150,
+      "reservedQuantity": 0,
+      "reorderLevel": 5,
+      "lastUpdated": "2025-09-13T18:02:21.732452"
+    },
+    {
+      "productId": "3",
+      "productName": "Keyboard",
+      "price": 79.99,
+      "quantity": 75,
+      "reservedQuantity": 0,
+      "reorderLevel": 5,
+      "lastUpdated": "2025-09-13T18:02:21.732455"
+    },
+    {
+      "productId": "4",
+      "productName": "Monitor",
+      "price": 299.99,
+      "quantity": 40,
+      "reservedQuantity": 0,
+      "reorderLevel": 5,
+      "lastUpdated": "2025-09-13T18:02:21.732456"
+    },
+    {
+      "productId": "5",
+      "productName": "Headphones",
+      "price": 149.99,
+      "quantity": 100,
+      "reservedQuantity": 0,
+      "reorderLevel": 5,
+      "lastUpdated": "2025-09-13T18:02:21.732458"
+    }
+  ],
+  "lastUpdated": "2025-09-13T18:02:21.732460"
+}
