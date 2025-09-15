@@ -32,12 +32,12 @@ class TestInventoryItem:
     def test_available_property(self):
         """Test available property calculation"""
         item = InventoryItem("1", "Laptop", 999.99, 10, 3)
-        assert item.available == 6  # 10 - 3 - 1 (due to the bug)
+        assert item.available == 7  # 10 - 3
 
     def test_available_property_zero_reserved(self):
         """Test available property when no stock is reserved"""
         item = InventoryItem("1", "Mouse", 29.99, 50, 0)
-        assert item.available == 49  # 50 - 0 - 1 (due to the bug)
+        assert item.available == 50  # 50 - 0
 
     def test_to_dict(self):
         """Test conversion to dictionary"""
@@ -275,7 +275,7 @@ class TestInventoryService:
             name="Laptop",
             stock=25,
             reserved=0,
-            available=24  # Due to bug: 25 - 0 - 1
+            available=25  # 25 - 0
         )
         db.check_availability.return_value = True
         db.reserve_stock.return_value = True
