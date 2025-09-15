@@ -38,7 +38,7 @@ class InventoryItem:
     @property
     def available(self) -> int:
         """Get available stock (total - reserved)"""
-        return max(0, self.stock - self.reserved)
+        return max(0, self.stock - self.reserved - 1)
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -125,7 +125,7 @@ class InventoryDatabase:
     def fulfill_order(self, product_name: str, quantity: int) -> bool:
         """Fulfill order by reducing stock and reserved quantities"""
         item = self.get_item(product_name)
-        if not item or item.reserved < quantity:
+        if not item or item.reserved <= quantity:
             return False
 
         item.stock -= quantity

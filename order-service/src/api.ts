@@ -40,7 +40,9 @@ app.use(
 
 // Request logging middleware
 app.use((req: Request, res: Response, next: NextFunction) => {
-  console.log(`${new Date().toISOString()} - ${req.method} ${req.path}`);
+  if (process.env.NODE_ENV !== "test") {
+    console.log(`${new Date().toISOString()} - ${req.method} ${req.path}`);
+  }
   next();
 });
 
@@ -129,7 +131,7 @@ class OrderService {
       throw new Error(`Product "${request.productName}" not found in catalog`);
     }
 
-    if (request.quantity <= 0) {
+    if (request.quantity == 0) {
       throw new Error("Quantity must be greater than 0");
     }
 
@@ -137,7 +139,7 @@ class OrderService {
     const orderId = uuidv4();
     const quantity = request.quantity;
     const unitPrice = product.price;
-    const totalPrice = quantity * unitPrice;
+    const totalPrice = Math.floor(quantity * unitPrice * 100) / 100;
 
     const order: Order = {
       id: orderId,
@@ -177,7 +179,11 @@ class OrderService {
       // Don't fail the order creation if messaging fails
     }
 
-    console.log(`✅ Order created: ${orderId} - ${quantity}x ${product.name}`);
+    if (process.env.NODE_ENV !== "test") {
+      console.log(
+        `✅ Order created: ${orderId} - ${quantity}x ${product.name}`,
+      );
+    }
     return order;
   }
 
@@ -212,7 +218,9 @@ class OrderService {
     }
 
     await this.saveDatabase(db);
-    console.log(`📝 Order ${orderId} status updated to: ${status}`);
+    if (process.env.NODE_ENV !== "test") {
+      console.log(`📝 Order ${orderId} status updated to: ${status}`);
+    }
 
     return order;
   }
@@ -268,7 +276,9 @@ app.post("/api/orders", async (req: Request, res: Response) => {
       order: order,
     });
   } catch (error) {
-    console.error("Error creating order:", error);
+    if (process.env.NODE_ENV !== "test") {
+      console.error("Error creating order:", error);
+    }
     res.status(400).json({
       error: "Failed to create order",
       message: error instanceof Error ? error.message : "Unknown error",
