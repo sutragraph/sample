@@ -139,7 +139,7 @@ class OrderService {
     const orderId = uuidv4();
     const quantity = request.quantity;
     const unitPrice = product.price;
-    const totalPrice = Math.floor(quantity * unitPrice * 100) / 100;
+    const totalPrice = Math.round(quantity * unitPrice * 100) / 100;
 
     const order: Order = {
       id: orderId,
@@ -256,7 +256,7 @@ app.post('/api/orders', async (req: Request, res: Response) => {
   try {
     const { productName, quantity, customerId, notes } = req.body;
 
-    if (!productName || !quantity) {
+    if (!productName || quantity == null) {
       return res.status(400).json({
         error: 'Missing required fields: productName, quantity',
       });
