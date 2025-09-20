@@ -70,6 +70,30 @@ spawn_terminal() {
     sleep 0.5
 }
 
+# Health check function
+check_service_health() {
+    local service_name="$1"
+    local health_url="$2"
+    local max_attempts=10
+    local attempt=1
+
+    echo "Waiting for $service_name to be healthy..."
+
+    while [ $attempt -le $max_attempts ]; do
+        if curl -s -f "$health_url" >/dev/null 2>&1; then
+            echo "✅ $service_name is healthy"
+            return 0
+        fi
+
+        echo "⏳ Attempt $attempt/$max_attempts: $service_name not ready, waiting 10 seconds..."
+        sleep 10
+        attempt=$((attempt + 1))
+    done
+
+    echo "❌ $service_name failed to become healthy after $max_attempts attempts"
+    return 1
+}
+
 # Cleanup function
 cleanup() {
     echo "Stopping all terminal services..."
@@ -82,6 +106,7 @@ cleanup() {
     # Also kill the actual service processes
     pkill -f "python3 -m http.server 8080" 2>/dev/null || true
     pkill -f "node.*api.js" 2>/dev/null || true
+    pkill -f "node.*server.js" 2>/dev/null || true
     pkill -f "python.*main.py" 2>/dev/null || true
 
     echo "All services stopped."
@@ -97,16 +122,50 @@ main() {
 
     local current_dir=$(pwd)
 
-    # Start Web Dashboard
+    echo "🚀 Starting microservices in order..."
+
+    # Step 1: Start Data Service (must start first)
+    echo "1️⃣ Starting Data Service..."
+    spawn_terminal "Data Service" "npm install && npm run dev" "$current_dir/data-service"
+
+    # Wait for Data Service to be healthy
+    if ! check_service_health "Data Service" "http://localhost:3002/health"; then
+        echo "❌ Data Service failed to start. Aborting startup."
+        cleanup
+        exit 1
+    fi
+
+    # Step 2: Start Order Service (depends on Data Service)
+    echo "2️⃣ Starting Order Service..."
+    spawn_terminal "Order Service" "npm install && npm run dev" "$current_dir/order-service"
+
+    # Wait for Order Service to be healthy
+    if ! check_service_health "Order Service" "http://localhost:3001/health"; then
+        echo "❌ Order Service failed to start. Aborting startup."
+        cleanup
+        exit 1
+    fi
+
+    # Step 3: Start Inventory Service (depends on Data Service)
+    echo "3️⃣ Starting Inventory Service..."
+    spawn_terminal "Inventory Service" "pip install -r requirements.txt && python src/main.py --start-service" "$current_dir/inventory-service"
+
+    # Give Inventory Service time to connect to RabbitMQ and Data Service
+    echo "⏳ Waiting for Inventory Service to initialize..."
+    sleep 15
+
+    # Step 4: Start Web Dashboard
+    echo "4️⃣ Starting Web Dashboard..."
     spawn_terminal "Web Dashboard" "python3 -m http.server 8080" "$current_dir/web-dashboard"
 
-    # Start Order Service
-    spawn_terminal "Order Service" "node dist/api.js" "$current_dir/order-service"
-
-    # Start Inventory Service
-    spawn_terminal "Inventory Service" "source venv/bin/activate && python src/main.py --start-service" "$current_dir/inventory-service"
-
-    echo "Services started. Press Ctrl+C to stop all services."
+    echo ""
+    echo "✅ All services started successfully!"
+    echo "🌐 Web Dashboard: http://localhost:8080"
+    echo "📋 Order Service API: http://localhost:3001/health"
+    echo "💾 Data Service API: http://localhost:3002/health"
+    echo "🐰 RabbitMQ Management: http://localhost:15672 (admin/admin123)"
+    echo ""
+    echo "Press Ctrl+C to stop all services."
 
     # Wait for user interrupt
     while true; do

@@ -1,5 +1,6 @@
 # Core dependencies for Inventory Service
 pika==1.3.2
+requests==2.31.0
 
 # Testing dependencies
 pytest==7.4.2
