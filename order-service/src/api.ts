@@ -1,8 +1,7 @@
 import express, { Request, Response, NextFunction } from "express";
 import cors from "cors";
 import { v4 as uuidv4 } from "uuid";
-import fs from "fs/promises";
-import path from "path";
+import axios, { AxiosError } from "axios";
 import {
   Order,
   OrderStatus,
@@ -17,7 +16,8 @@ import { orderMessaging } from "./messaging";
 
 const app = express();
 const PORT = process.env.PORT || 3001;
-const DB_FILE = path.join(__dirname, "../../data/orders.json");
+const DATA_SERVICE_URL =
+  process.env.DATA_SERVICE_URL || "http://localhost:3002";
 
 // Middleware
 app.use(express.json());
@@ -56,11 +56,11 @@ app.use((err: Error, req: Request, res: Response, next: NextFunction) => {
 });
 
 class OrderService {
-  private dbPath: string;
+  private dataServiceUrl: string;
   private products: Product[] = [];
 
-  constructor(dbPath: string) {
-    this.dbPath = dbPath;
+  constructor(dataServiceUrl: string) {
+    this.dataServiceUrl = dataServiceUrl;
   }
 
   async initialize(): Promise<void> {
@@ -68,55 +68,34 @@ class OrderService {
   }
 
   async initializeDatabase(): Promise<void> {
-    try {
-      // Ensure data directory exists
-      const dataDir = path.dirname(this.dbPath);
-      await fs.mkdir(dataDir, { recursive: true });
-
-      // Check if database file exists
-      try {
-        await fs.access(this.dbPath);
-      } catch {
-        // File doesn't exist, create it
-        const initialDb: OrderDatabase = {
-          orders: [],
-          lastId: 0,
-        };
-        await fs.writeFile(this.dbPath, JSON.stringify(initialDb, null, 2));
-        console.log("📁 Orders database initialized");
-      }
-    } catch (error) {
-      console.error("❌ Error initializing database:", error);
-      throw error;
-    }
+    // Database initialization now handled by data-service
+    console.log("📁 Database operations delegated to data-service");
   }
 
   async loadDatabase(): Promise<OrderDatabase> {
     try {
-      const data = await fs.readFile(this.dbPath, "utf-8");
-      const db = JSON.parse(data);
-
-      // Convert date strings back to Date objects
-      db.orders = db.orders.map((order: any) => ({
+      const response = await axios.get(`${this.dataServiceUrl}/orders`);
+      const orders = response.data.orders.map((order: any) => ({
         ...order,
         createdAt: new Date(order.createdAt),
         updatedAt: new Date(order.updatedAt),
       }));
 
-      return db;
+      if (orders.length > 0) {
+        console.log(`📚 Loaded ${orders.length} orders from data service`);
+      }
+
+      return { orders, lastId: orders.length };
     } catch (error) {
-      console.error("❌ Error loading database:", error);
+      console.error("❌ Error loading orders from data service:", error);
       throw error;
     }
   }
 
   async saveDatabase(db: OrderDatabase): Promise<void> {
-    try {
-      await fs.writeFile(this.dbPath, JSON.stringify(db, null, 2));
-    } catch (error) {
-      console.error("❌ Error saving database:", error);
-      throw error;
-    }
+    // Note: Individual order operations are handled by data-service
+    // This method is kept for compatibility but doesn't perform file operations
+    console.log(`💾 Database state synchronized via data-service API`);
   }
 
   async createOrder(request: OrderCreateRequest): Promise<Order> {
@@ -135,7 +114,6 @@ class OrderService {
       throw new Error("Quantity must be positive");
     }
 
-    // Generate new order
     const orderId = uuidv4();
     const quantity = request.quantity;
     const unitPrice = product.price;
@@ -159,10 +137,15 @@ class OrderService {
       notes: request.notes,
     };
 
-    // Add to database
-    db.orders.push(order);
-    db.lastId++;
-    await this.saveDatabase(db);
+    try {
+      const response = await axios.post(`${this.dataServiceUrl}/orders`, order);
+      if (!response.data.success) {
+        throw new Error("Failed to create order in data service");
+      }
+    } catch (error) {
+      console.error("❌ Failed to save order to data service:", error);
+      throw error;
+    }
 
     // Publish order created event
     const event: OrderCreatedEvent = {
@@ -188,8 +171,27 @@ class OrderService {
   }
 
   async getOrder(orderId: string): Promise<Order | null> {
-    const db = await this.loadDatabase();
-    return db.orders.find((order) => order.id === orderId) || null;
+    try {
+      const response = await axios.get(
+        `${this.dataServiceUrl}/orders/${orderId}`,
+      );
+      if (response.data.success && response.data.order) {
+        const order = response.data.order;
+        return {
+          ...order,
+          createdAt: new Date(order.createdAt),
+          updatedAt: new Date(order.updatedAt),
+        };
+      }
+      return null;
+    } catch (error) {
+      const axiosError = error as any;
+      if (axios.isAxiosError(axiosError) && axiosError.response?.status === 404) {
+        return null;
+      }
+      console.error("❌ Error fetching order from data service:", error);
+      throw error;
+    }
   }
 
   async getAllOrders(): Promise<Order[]> {
@@ -211,13 +213,46 @@ class OrderService {
       return null;
     }
 
-    order.status = status;
-    order.updatedAt = new Date();
-    if (message) {
-      order.notes = (order.notes ? order.notes + "\n" : "") + message;
+    const oldStatus = order.status;
+    console.log(`🔄 Updating order ${orderId} from ${oldStatus} to ${status}`);
+
+    const freshDb = await this.loadDatabase();
+    const freshOrder = freshDb.orders.find((o) => o.id === orderId);
+
+    if (!freshOrder) {
+      console.warn(`⚠️ Order ${orderId} not found after reload`);
+      return null;
     }
 
-    await this.saveDatabase(db);
+    if (freshOrder.status !== oldStatus) {
+      console.log(
+        `🔀 Order ${orderId} status changed during processing: ${oldStatus} -> ${freshOrder.status}`,
+      );
+    }
+
+    try {
+      const response = await axios.put(
+        `${this.dataServiceUrl}/orders/${orderId}/status`,
+        {
+          status,
+          message,
+        },
+      );
+
+      if (!response.data.success) {
+        throw new Error("Failed to update order status in data service");
+      }
+
+      order.status = status;
+      order.updatedAt = new Date();
+      if (message) {
+        order.notes = (order.notes ? order.notes + "\n" : "") + message;
+      }
+    } catch (error) {
+      console.error("❌ Failed to update order status in data service:", error);
+      throw error;
+    }
+
     if (process.env.NODE_ENV !== "test") {
       console.log(`📝 Order ${orderId} status updated to: ${status}`);
     }
@@ -230,8 +265,41 @@ class OrderService {
   }
 }
 
+// Data service health check function
+async function waitForDataService(
+  maxAttempts: number = 10,
+  intervalMs: number = 10000,
+): Promise<void> {
+  console.log("🔍 Checking data service connection...");
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      const response = await axios.get(`${DATA_SERVICE_URL}/health`, {
+        timeout: 5000,
+      });
+      if (response.status === 200) {
+        console.log("✅ Data service is healthy");
+        return;
+      }
+    } catch (error) {
+      console.log(
+        `⏳ Attempt ${attempt}/${maxAttempts}: Data service not ready, waiting ${intervalMs / 1000} seconds...`,
+      );
+
+      if (attempt === maxAttempts) {
+        console.error(
+          "❌ Data service failed to become healthy after maximum attempts",
+        );
+        process.exit(1);
+      }
+
+      await new Promise((resolve) => setTimeout(resolve, intervalMs));
+    }
+  }
+}
+
 // Initialize service
-const orderService = new OrderService(DB_FILE);
+const orderService = new OrderService(DATA_SERVICE_URL);
 
 // API Routes
 
@@ -332,6 +400,9 @@ app.get("/api/orders/:orderId", async (req: Request, res: Response) => {
 async function startServer() {
   try {
     console.log("🚀 Starting Order Service...");
+
+    // Wait for data service to be available
+    await waitForDataService();
 
     // Initialize service and database
     await orderService.initialize();

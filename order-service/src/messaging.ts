@@ -6,6 +6,10 @@ export class OrderMessaging {
   private channel: any = null;
   private readonly rabbitMqUrl: string;
 
+  // Race condition: Simple in-memory message deduplication without proper locking
+  private processedMessages: Set<string> = new Set();
+  private processingMessages: Map<string, boolean> = new Map();
+
   // Queue and exchange names
   private readonly ORDER_CREATED_QUEUE = "order.created";
   private readonly ORDER_STATUS_QUEUE = "order.status.updates";
@@ -80,6 +84,19 @@ export class OrderMessaging {
     try {
       const message = JSON.stringify(event);
       const routingKey = "order.created";
+      const messageId = `${event.orderId}-created-${event.timestamp.getTime()}`;
+
+      // Race condition: Check for duplicate publishing without proper synchronization
+      if (this.processedMessages.has(messageId)) {
+        console.log(
+          `🔄 Order created event already published for ${event.orderId}, skipping`,
+        );
+        return;
+      }
+
+      // Race condition: Mark as processed before actually publishing
+      // If publishing fails, we still think it was processed
+      this.processedMessages.add(messageId);
 
       const published = this.channel.publish(
         this.EXCHANGE_NAME,
@@ -97,6 +114,8 @@ export class OrderMessaging {
           `📤 Order created event published for order ${event.orderId}`,
         );
       } else {
+        // Race condition: Remove from processed set on failure, but this might be too late
+        this.processedMessages.delete(messageId);
         console.warn(
           `⚠️ Failed to publish order created event for order ${event.orderId}`,
         );
@@ -127,20 +146,50 @@ export class OrderMessaging {
           try {
             const content = msg.content.toString();
             const event: OrderStatusUpdateEvent = JSON.parse(content);
+            const messageId = `${event.orderId}-${event.status}-${event.timestamp}`;
 
             console.log(
               `📥 Received status update for order ${event.orderId}: ${event.status}`,
             );
 
-            // Process the message
+            // Race condition: Check if message is already processed
+            if (this.processedMessages.has(messageId)) {
+              console.log(
+                `🔄 Duplicate message detected for ${event.orderId}, skipping`,
+              );
+              this.channel.ack(msg);
+              return;
+            }
+
+            // Race condition: Check if message is currently being processed
+            if (this.processingMessages.get(messageId)) {
+              console.log(
+                `⏳ Message ${messageId} already being processed, skipping`,
+              );
+              this.channel.ack(msg);
+              return;
+            }
+
+            // Race condition: Mark as processing but not atomically
+            this.processingMessages.set(messageId, true);
+
+            // Race condition: Acknowledge message before processing is complete
+            // This prevents message loss but can cause duplicate processing
+            this.channel.ack(msg);
+
+            // Process the message after acknowledgment
             await onMessage(event);
 
-            // Acknowledge the message
-            this.channel.ack(msg);
+            // Race condition: Add to processed set after processing
+            // Another instance might process the same message between ack and this line
+            this.processedMessages.add(messageId);
+
+            // Clean up processing map
+            this.processingMessages.delete(messageId);
           } catch (error) {
             console.error("❌ Error processing order status update:", error);
-            // Reject and requeue the message for retry
-            this.channel.nack(msg, false, true);
+            // Message was already acked, so we can't requeue it
+            // This creates a potential for message loss in error scenarios
           }
         },
         {

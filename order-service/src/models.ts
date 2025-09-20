@@ -1,5 +1,4 @@
-import fs from "fs/promises";
-import path from "path";
+import axios from "axios";
 
 export enum OrderStatus {
   PENDING = "pending",
@@ -73,11 +72,11 @@ export interface OrderDatabase {
   lastId: number;
 }
 
-// Load product catalog from inventory data
+// Load product catalog from data service
 export async function loadProducts(): Promise<Product[]> {
-  const inventoryPath = path.join(__dirname, "../../data/inventory.json");
-  const data = await fs.readFile(inventoryPath, "utf-8");
-  const inventoryData = JSON.parse(data);
+  const dataServiceUrl = process.env.DATA_SERVICE_URL || "http://localhost:3002";
+  const response = await axios.get(`${dataServiceUrl}/inventory`);
+  const inventoryData = response.data;
   return inventoryData.inventory.map((item: any) => ({
     id: item.productId,
     name: item.productName,
