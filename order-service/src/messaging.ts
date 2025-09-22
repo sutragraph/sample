@@ -1,5 +1,5 @@
-import * as amqp from "amqplib";
-import { OrderCreatedEvent, OrderStatusUpdateEvent } from "./models";
+import * as amqp from 'amqplib';
+import { OrderCreatedEvent, OrderStatusUpdateEvent } from './models';
 
 export class OrderMessaging {
   private connection: any = null;
@@ -11,35 +11,35 @@ export class OrderMessaging {
   private processingMessages: Map<string, boolean> = new Map();
 
   // Queue and exchange names
-  private readonly ORDER_CREATED_QUEUE = "order.created";
-  private readonly ORDER_STATUS_QUEUE = "order.status.updates";
-  private readonly EXCHANGE_NAME = "orders.exchange";
+  private readonly ORDER_CREATED_QUEUE = 'order.created';
+  private readonly ORDER_STATUS_QUEUE = 'order.status.updates';
+  private readonly EXCHANGE_NAME = 'orders.exchange';
 
-  constructor(rabbitMqUrl: string = "amqp://localhost:5672") {
+  constructor(rabbitMqUrl: string = 'amqp://localhost:5672') {
     this.rabbitMqUrl = rabbitMqUrl;
   }
 
   async connect(): Promise<void> {
     try {
-      console.log("🔌 Connecting to RabbitMQ...");
+      console.log('🔌 Connecting to RabbitMQ...');
 
       // Connect to RabbitMQ
       this.connection = await amqp.connect(this.rabbitMqUrl);
       this.channel = await this.connection.createChannel();
 
       // Set up connection event handlers
-      this.connection.on("error", (err: any) => {
-        console.error("❌ RabbitMQ connection error:", err);
+      this.connection.on('error', (err: any) => {
+        console.error('❌ RabbitMQ connection error:', err);
       });
 
-      this.connection.on("close", () => {
-        console.log("🔌 RabbitMQ connection closed");
+      this.connection.on('close', () => {
+        console.log('🔌 RabbitMQ connection closed');
         this.connection = null;
         this.channel = null;
       });
 
       // Declare exchange
-      await this.channel.assertExchange(this.EXCHANGE_NAME, "topic", {
+      await this.channel.assertExchange(this.EXCHANGE_NAME, 'topic', {
         durable: true,
       });
 
@@ -56,18 +56,18 @@ export class OrderMessaging {
       await this.channel.bindQueue(
         this.ORDER_CREATED_QUEUE,
         this.EXCHANGE_NAME,
-        "order.created",
+        'order.created'
       );
 
       await this.channel.bindQueue(
         this.ORDER_STATUS_QUEUE,
         this.EXCHANGE_NAME,
-        "order.status.*",
+        'order.status.*'
       );
 
-      console.log("✅ Connected to RabbitMQ successfully");
+      console.log('✅ Connected to RabbitMQ successfully');
     } catch (error) {
-      console.error("❌ Failed to connect to RabbitMQ:", error);
+      console.error('❌ Failed to connect to RabbitMQ:', error);
       this.connection = null;
       this.channel = null;
       throw error;
@@ -77,19 +77,19 @@ export class OrderMessaging {
   async publishOrderCreated(event: OrderCreatedEvent): Promise<void> {
     if (!this.channel) {
       throw new Error(
-        "RabbitMQ channel not initialized. Call connect() first.",
+        'RabbitMQ channel not initialized. Call connect() first.'
       );
     }
 
     try {
       const message = JSON.stringify(event);
-      const routingKey = "order.created";
+      const routingKey = 'order.created';
       const messageId = `${event.orderId}-created-${event.timestamp.getTime()}`;
 
       // Race condition: Check for duplicate publishing without proper synchronization
       if (this.processedMessages.has(messageId)) {
         console.log(
-          `🔄 Order created event already published for ${event.orderId}, skipping`,
+          `🔄 Order created event already published for ${event.orderId}, skipping`
         );
         return;
       }
@@ -106,32 +106,32 @@ export class OrderMessaging {
           persistent: true,
           timestamp: Date.now(),
           messageId: event.orderId,
-        },
+        }
       );
 
       if (published) {
         console.log(
-          `📤 Order created event published for order ${event.orderId}`,
+          `📤 Order created event published for order ${event.orderId}`
         );
       } else {
         // Race condition: Remove from processed set on failure, but this might be too late
         this.processedMessages.delete(messageId);
         console.warn(
-          `⚠️ Failed to publish order created event for order ${event.orderId}`,
+          `⚠️ Failed to publish order created event for order ${event.orderId}`
         );
       }
     } catch (error) {
-      console.error("❌ Error publishing order created event:", error);
+      console.error('❌ Error publishing order created event:', error);
       throw error;
     }
   }
 
   async subscribeToOrderStatusUpdates(
-    onMessage: (event: OrderStatusUpdateEvent) => Promise<void>,
+    onMessage: (event: OrderStatusUpdateEvent) => Promise<void>
   ): Promise<void> {
     if (!this.channel) {
       throw new Error(
-        "RabbitMQ channel not initialized. Call connect() first.",
+        'RabbitMQ channel not initialized. Call connect() first.'
       );
     }
 
@@ -149,13 +149,13 @@ export class OrderMessaging {
             const messageId = `${event.orderId}-${event.status}-${event.timestamp}`;
 
             console.log(
-              `📥 Received status update for order ${event.orderId}: ${event.status}`,
+              `📥 Received status update for order ${event.orderId}: ${event.status}`
             );
 
             // Race condition: Check if message is already processed
             if (this.processedMessages.has(messageId)) {
               console.log(
-                `🔄 Duplicate message detected for ${event.orderId}, skipping`,
+                `🔄 Duplicate message detected for ${event.orderId}, skipping`
               );
               this.channel.ack(msg);
               return;
@@ -164,7 +164,7 @@ export class OrderMessaging {
             // Race condition: Check if message is currently being processed
             if (this.processingMessages.get(messageId)) {
               console.log(
-                `⏳ Message ${messageId} already being processed, skipping`,
+                `⏳ Message ${messageId} already being processed, skipping`
               );
               this.channel.ack(msg);
               return;
@@ -187,19 +187,19 @@ export class OrderMessaging {
             // Clean up processing map
             this.processingMessages.delete(messageId);
           } catch (error) {
-            console.error("❌ Error processing order status update:", error);
+            console.error('❌ Error processing order status update:', error);
             // Message was already acked, so we can't requeue it
             // This creates a potential for message loss in error scenarios
           }
         },
         {
           noAck: false,
-        },
+        }
       );
 
-      console.log("👂 Subscribed to order status updates");
+      console.log('👂 Subscribed to order status updates');
     } catch (error) {
-      console.error("❌ Error subscribing to order status updates:", error);
+      console.error('❌ Error subscribing to order status updates:', error);
       throw error;
     }
   }
@@ -216,9 +216,9 @@ export class OrderMessaging {
         this.connection = null;
       }
 
-      console.log("🔌 RabbitMQ connection closed successfully");
+      console.log('🔌 RabbitMQ connection closed successfully');
     } catch (error) {
-      console.error("❌ Error closing RabbitMQ connection:", error);
+      console.error('❌ Error closing RabbitMQ connection:', error);
     }
   }
 
@@ -235,7 +235,7 @@ export class OrderMessaging {
 
     if (!this.isConnected()) {
       throw new Error(
-        `Failed to establish RabbitMQ connection within ${timeoutMs}ms`,
+        `Failed to establish RabbitMQ connection within ${timeoutMs}ms`
       );
     }
   }
@@ -254,7 +254,7 @@ export class OrderMessaging {
 
       return false;
     } catch (error) {
-      console.error("❌ RabbitMQ health check failed:", error);
+      console.error('❌ RabbitMQ health check failed:', error);
       return false;
     }
   }
@@ -264,14 +264,14 @@ export class OrderMessaging {
 export const orderMessaging = new OrderMessaging();
 
 // Graceful shutdown handlers
-process.on("SIGINT", async () => {
-  console.log("🛑 Shutting down order messaging...");
+process.on('SIGINT', async () => {
+  console.log('🛑 Shutting down order messaging...');
   await orderMessaging.close();
   process.exit(0);
 });
 
-process.on("SIGTERM", async () => {
-  console.log("🛑 Shutting down order messaging...");
+process.on('SIGTERM', async () => {
+  console.log('🛑 Shutting down order messaging...');
   await orderMessaging.close();
   process.exit(0);
 });

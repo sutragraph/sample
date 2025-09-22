@@ -1,7 +1,7 @@
-import express, { Request, Response, NextFunction } from "express";
-import cors from "cors";
-import { v4 as uuidv4 } from "uuid";
-import axios, { AxiosError } from "axios";
+import express, { Request, Response, NextFunction } from 'express';
+import cors from 'cors';
+import { v4 as uuidv4 } from 'uuid';
+import axios, { AxiosError } from 'axios';
 import {
   Order,
   OrderStatus,
@@ -11,13 +11,13 @@ import {
   OrderStatusUpdateEvent,
   Product,
   loadProducts,
-} from "./models";
-import { orderMessaging } from "./messaging";
+} from './models';
+import { orderMessaging } from './messaging';
 
 const app = express();
 const PORT = process.env.PORT || 3001;
 const DATA_SERVICE_URL =
-  process.env.DATA_SERVICE_URL || "http://localhost:3002";
+  process.env.DATA_SERVICE_URL || 'http://localhost:3002';
 
 // Middleware
 app.use(express.json());
@@ -26,21 +26,21 @@ app.use(express.urlencoded({ extended: true }));
 // CORS middleware
 app.use(
   cors({
-    origin: ["http://localhost:8080", "http://0.0.0.0:8080"],
-    methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    origin: ['http://localhost:8080', 'http://0.0.0.0:8080'],
+    methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
     allowedHeaders: [
-      "Origin",
-      "X-Requested-With",
-      "Content-Type",
-      "Accept",
-      "Authorization",
+      'Origin',
+      'X-Requested-With',
+      'Content-Type',
+      'Accept',
+      'Authorization',
     ],
-  }),
+  })
 );
 
 // Request logging middleware
 app.use((req: Request, res: Response, next: NextFunction) => {
-  if (process.env.NODE_ENV !== "test") {
+  if (process.env.NODE_ENV !== 'test') {
     console.log(`${new Date().toISOString()} - ${req.method} ${req.path}`);
   }
   next();
@@ -48,9 +48,9 @@ app.use((req: Request, res: Response, next: NextFunction) => {
 
 // Error handling middleware
 app.use((err: Error, req: Request, res: Response, next: NextFunction) => {
-  console.error("API Error:", err);
+  console.error('API Error:', err);
   res.status(500).json({
-    error: "Internal server error",
+    error: 'Internal server error',
     message: err.message,
   });
 });
@@ -69,7 +69,7 @@ class OrderService {
 
   async initializeDatabase(): Promise<void> {
     // Database initialization now handled by data-service
-    console.log("📁 Database operations delegated to data-service");
+    console.log('📁 Database operations delegated to data-service');
   }
 
   async loadDatabase(): Promise<OrderDatabase> {
@@ -87,7 +87,7 @@ class OrderService {
 
       return { orders, lastId: orders.length };
     } catch (error) {
-      console.error("❌ Error loading orders from data service:", error);
+      console.error('❌ Error loading orders from data service:', error);
       throw error;
     }
   }
@@ -103,7 +103,7 @@ class OrderService {
 
     // Find product in catalog
     const product = this.products.find(
-      (p) => p.name.toLowerCase() === request.productName.toLowerCase(),
+      (p) => p.name.toLowerCase() === request.productName.toLowerCase()
     );
 
     if (!product) {
@@ -111,7 +111,7 @@ class OrderService {
     }
 
     if (request.quantity <= 0) {
-      throw new Error("Quantity must be positive");
+      throw new Error('Quantity must be positive');
     }
 
     const orderId = uuidv4();
@@ -140,10 +140,10 @@ class OrderService {
     try {
       const response = await axios.post(`${this.dataServiceUrl}/orders`, order);
       if (!response.data.success) {
-        throw new Error("Failed to create order in data service");
+        throw new Error('Failed to create order in data service');
       }
     } catch (error) {
-      console.error("❌ Failed to save order to data service:", error);
+      console.error('❌ Failed to save order to data service:', error);
       throw error;
     }
 
@@ -158,13 +158,13 @@ class OrderService {
     try {
       await orderMessaging.publishOrderCreated(event);
     } catch (error) {
-      console.error("⚠️ Failed to publish order created event:", error);
+      console.error('⚠️ Failed to publish order created event:', error);
       // Don't fail the order creation if messaging fails
     }
 
-    if (process.env.NODE_ENV !== "test") {
+    if (process.env.NODE_ENV !== 'test') {
       console.log(
-        `✅ Order created: ${orderId} - ${quantity}x ${product.name}`,
+        `✅ Order created: ${orderId} - ${quantity}x ${product.name}`
       );
     }
     return order;
@@ -173,7 +173,7 @@ class OrderService {
   async getOrder(orderId: string): Promise<Order | null> {
     try {
       const response = await axios.get(
-        `${this.dataServiceUrl}/orders/${orderId}`,
+        `${this.dataServiceUrl}/orders/${orderId}`
       );
       if (response.data.success && response.data.order) {
         const order = response.data.order;
@@ -186,10 +186,13 @@ class OrderService {
       return null;
     } catch (error) {
       const axiosError = error as any;
-      if (axios.isAxiosError(axiosError) && axiosError.response?.status === 404) {
+      if (
+        axios.isAxiosError(axiosError) &&
+        axiosError.response?.status === 404
+      ) {
         return null;
       }
-      console.error("❌ Error fetching order from data service:", error);
+      console.error('❌ Error fetching order from data service:', error);
       throw error;
     }
   }
@@ -197,14 +200,14 @@ class OrderService {
   async getAllOrders(): Promise<Order[]> {
     const db = await this.loadDatabase();
     return db.orders.sort(
-      (a, b) => b.createdAt.getTime() - a.createdAt.getTime(),
+      (a, b) => b.createdAt.getTime() - a.createdAt.getTime()
     );
   }
 
   async updateOrderStatus(
     orderId: string,
     status: OrderStatus,
-    message?: string,
+    message?: string
   ): Promise<Order | null> {
     const db = await this.loadDatabase();
     const order = db.orders.find((o) => o.id === orderId);
@@ -226,7 +229,7 @@ class OrderService {
 
     if (freshOrder.status !== oldStatus) {
       console.log(
-        `🔀 Order ${orderId} status changed during processing: ${oldStatus} -> ${freshOrder.status}`,
+        `🔀 Order ${orderId} status changed during processing: ${oldStatus} -> ${freshOrder.status}`
       );
     }
 
@@ -236,24 +239,24 @@ class OrderService {
         {
           status,
           message,
-        },
+        }
       );
 
       if (!response.data.success) {
-        throw new Error("Failed to update order status in data service");
+        throw new Error('Failed to update order status in data service');
       }
 
       order.status = status;
       order.updatedAt = new Date();
       if (message) {
-        order.notes = (order.notes ? order.notes + "\n" : "") + message;
+        order.notes = (order.notes ? order.notes + '\n' : '') + message;
       }
     } catch (error) {
-      console.error("❌ Failed to update order status in data service:", error);
+      console.error('❌ Failed to update order status in data service:', error);
       throw error;
     }
 
-    if (process.env.NODE_ENV !== "test") {
+    if (process.env.NODE_ENV !== 'test') {
       console.log(`📝 Order ${orderId} status updated to: ${status}`);
     }
 
@@ -268,9 +271,9 @@ class OrderService {
 // Data service health check function
 async function waitForDataService(
   maxAttempts: number = 10,
-  intervalMs: number = 10000,
+  intervalMs: number = 10000
 ): Promise<void> {
-  console.log("🔍 Checking data service connection...");
+  console.log('🔍 Checking data service connection...');
 
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
@@ -278,17 +281,19 @@ async function waitForDataService(
         timeout: 5000,
       });
       if (response.status === 200) {
-        console.log("✅ Data service is healthy");
+        console.log('✅ Data service is healthy');
         return;
       }
     } catch (error) {
       console.log(
-        `⏳ Attempt ${attempt}/${maxAttempts}: Data service not ready, waiting ${intervalMs / 1000} seconds...`,
+        `⏳ Attempt ${attempt}/${maxAttempts}: Data service not ready, waiting ${
+          intervalMs / 1000
+        } seconds...`
       );
 
       if (attempt === maxAttempts) {
         console.error(
-          "❌ Data service failed to become healthy after maximum attempts",
+          '❌ Data service failed to become healthy after maximum attempts'
         );
         process.exit(1);
       }
@@ -304,29 +309,29 @@ const orderService = new OrderService(DATA_SERVICE_URL);
 // API Routes
 
 // Health check
-app.get("/health", (req: Request, res: Response) => {
+app.get('/health', (req: Request, res: Response) => {
   res.json({
-    status: "healthy",
+    status: 'healthy',
     timestamp: new Date().toISOString(),
-    service: "order-service",
+    service: 'order-service',
   });
 });
 
 // Get product catalog
-app.get("/api/products", (req: Request, res: Response) => {
+app.get('/api/products', (req: Request, res: Response) => {
   res.json({
     products: orderService.getProductCatalog(),
   });
 });
 
 // Create new order
-app.post("/api/orders", async (req: Request, res: Response) => {
+app.post('/api/orders', async (req: Request, res: Response) => {
   try {
     const { productName, quantity, customerId, notes } = req.body;
 
     if (!productName || quantity == null) {
       return res.status(400).json({
-        error: "Missing required fields: productName, quantity",
+        error: 'Missing required fields: productName, quantity',
       });
     }
 
@@ -344,18 +349,18 @@ app.post("/api/orders", async (req: Request, res: Response) => {
       order: order,
     });
   } catch (error) {
-    if (process.env.NODE_ENV !== "test") {
-      console.error("Error creating order:", error);
+    if (process.env.NODE_ENV !== 'test') {
+      console.error('Error creating order:', error);
     }
     res.status(400).json({
-      error: "Failed to create order",
-      message: error instanceof Error ? error.message : "Unknown error",
+      error: 'Failed to create order',
+      message: error instanceof Error ? error.message : 'Unknown error',
     });
   }
 });
 
 // Get all orders
-app.get("/api/orders", async (req: Request, res: Response) => {
+app.get('/api/orders', async (req: Request, res: Response) => {
   try {
     const orders = await orderService.getAllOrders();
     res.json({
@@ -363,23 +368,23 @@ app.get("/api/orders", async (req: Request, res: Response) => {
       count: orders.length,
     });
   } catch (error) {
-    console.error("Error fetching orders:", error);
+    console.error('Error fetching orders:', error);
     res.status(500).json({
-      error: "Failed to fetch orders",
-      message: error instanceof Error ? error.message : "Unknown error",
+      error: 'Failed to fetch orders',
+      message: error instanceof Error ? error.message : 'Unknown error',
     });
   }
 });
 
 // Get specific order
-app.get("/api/orders/:orderId", async (req: Request, res: Response) => {
+app.get('/api/orders/:orderId', async (req: Request, res: Response) => {
   try {
     const { orderId } = req.params;
     const order = await orderService.getOrder(orderId);
 
     if (!order) {
       return res.status(404).json({
-        error: "Order not found",
+        error: 'Order not found',
         orderId: orderId,
       });
     }
@@ -388,10 +393,10 @@ app.get("/api/orders/:orderId", async (req: Request, res: Response) => {
       order: order,
     });
   } catch (error) {
-    console.error("Error fetching order:", error);
+    console.error('Error fetching order:', error);
     res.status(500).json({
-      error: "Failed to fetch order",
-      message: error instanceof Error ? error.message : "Unknown error",
+      error: 'Failed to fetch order',
+      message: error instanceof Error ? error.message : 'Unknown error',
     });
   }
 });
@@ -399,7 +404,7 @@ app.get("/api/orders/:orderId", async (req: Request, res: Response) => {
 // Initialize and start server
 async function startServer() {
   try {
-    console.log("🚀 Starting Order Service...");
+    console.log('🚀 Starting Order Service...');
 
     // Wait for data service to be available
     await waitForDataService();
@@ -416,19 +421,19 @@ async function startServer() {
       await orderMessaging.subscribeToOrderStatusUpdates(
         async (event: OrderStatusUpdateEvent) => {
           console.log(
-            `📥 Processing status update: ${event.orderId} -> ${event.status}`,
+            `📥 Processing status update: ${event.orderId} -> ${event.status}`
           );
           await orderService.updateOrderStatus(
             event.orderId,
             event.status,
-            event.message,
+            event.message
           );
-        },
+        }
       );
     } catch (error) {
       console.warn(
-        "⚠️ RabbitMQ connection failed, continuing without messaging:",
-        error,
+        '⚠️ RabbitMQ connection failed, continuing without messaging:',
+        error
       );
     }
 
@@ -440,20 +445,20 @@ async function startServer() {
       console.log(`📦 Orders: http://localhost:${PORT}/api/orders`);
     });
   } catch (error) {
-    console.error("❌ Failed to start server:", error);
+    console.error('❌ Failed to start server:', error);
     process.exit(1);
   }
 }
 
 // Graceful shutdown
-process.on("SIGINT", async () => {
-  console.log("\n🛑 Shutting down Order Service...");
+process.on('SIGINT', async () => {
+  console.log('\n🛑 Shutting down Order Service...');
   await orderMessaging.close();
   process.exit(0);
 });
 
-process.on("SIGTERM", async () => {
-  console.log("\n🛑 Shutting down Order Service...");
+process.on('SIGTERM', async () => {
+  console.log('\n🛑 Shutting down Order Service...');
   await orderMessaging.close();
   process.exit(0);
 });

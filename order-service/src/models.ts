@@ -1,11 +1,11 @@
-import axios from "axios";
+import axios from 'axios';
 
 export enum OrderStatus {
-  PENDING = "pending",
-  PROCESSING = "processing",
-  FULFILLED = "fulfilled",
-  FAILED = "failed",
-  CANCELLED = "cancelled",
+  PENDING = 'pending',
+  PROCESSING = 'processing',
+  FULFILLED = 'fulfilled',
+  FAILED = 'failed',
+  CANCELLED = 'cancelled',
 }
 
 export interface Product {
@@ -74,7 +74,8 @@ export interface OrderDatabase {
 
 // Load product catalog from data service
 export async function loadProducts(): Promise<Product[]> {
-  const dataServiceUrl = process.env.DATA_SERVICE_URL || "http://localhost:3002";
+  const dataServiceUrl =
+    process.env.DATA_SERVICE_URL || 'http://localhost:3002';
   const response = await axios.get(`${dataServiceUrl}/inventory`);
   const inventoryData = response.data;
   return inventoryData.inventory.map((item: any) => ({
