@@ -72,7 +72,6 @@ class OrderService {
     console.log('📁 Database operations delegated to data-service');
   }
 
-
   async createOrder(request: OrderCreateRequest): Promise<Order> {
     // Find product in catalog
     const product = this.products.find(
@@ -179,7 +178,7 @@ class OrderService {
         updatedAt: new Date(order.updatedAt),
       }));
       return orders.sort(
-        (a, b) => b.createdAt.getTime() - a.createdAt.getTime()
+        (a: Order, b: Order) => b.createdAt.getTime() - a.createdAt.getTime()
       );
     } catch (error) {
       console.error('❌ Error loading orders from data service:', error);
