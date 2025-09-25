@@ -9,6 +9,7 @@ import argparse
 import requests
 from datetime import datetime
 from typing import Dict, List, Optional
+from retry import retry
 
 import pika  # type: ignore
 from pika.adapters.asyncio_connection import AsyncioConnection  # type: ignore
@@ -112,6 +113,20 @@ class DataServiceClient:
             logger.error(f"Error fetching all inventory: {e}")
             return []
 
+    def update_inventory(self, product_name: str, quantity: int, reserved: int) -> bool:
+        """Update inventory for a product"""
+        try:
+            response = self.session.put(
+                f"{self.base_url}/inventory/{product_name}",
+                json={'quantity': quantity, 'reservedQuantity': reserved},
+                timeout=self.timeout
+            )
+            response.raise_for_status()
+            return response.json()['success']
+        except requests.exceptions.RequestException as e:
+            logger.error(f"Error updating inventory for {product_name}: {e}")
+            return False
+
 async def wait_for_data_service(base_url: str = "http://localhost:3002", max_attempts: int = 10, interval_seconds: int = 10):
     """Wait for data service to become available"""
     print("🔍 Checking data service connection...")
@@ -141,6 +156,7 @@ class InventoryService:
         self.connection = None
         self.channel = None
         self.data_client = DataServiceClient()
+        self._inventory_lock = asyncio.Lock()
 
         self.exchange_name = 'orders.exchange'
         self.order_created_queue = 'order.created'
@@ -240,7 +256,7 @@ class InventoryService:
 
         logger.info("👂 Ready to process inventory orders")
 
-    def _on_order_created_message(self, channel, method, properties, body) -> None:
+    async def _on_order_created_message(self, channel, method, properties, body) -> None:
         """Handle order created message"""
         try:
             message = json.loads(body.decode('utf-8'))
@@ -250,7 +266,7 @@ class InventoryService:
 
             logger.info(f"📥 Processing order {order_id}: {quantity}x {product_name}")
 
-            success, status_message = self._process_order(order_id, product_name, quantity)
+            success, status_message = await self._process_order_with_retry(order_id, product_name, quantity)
 
             status = 'fulfilled' if success else 'failed'
             self._send_order_status_update(order_id, status, status_message)
@@ -261,50 +277,45 @@ class InventoryService:
             logger.error(f"❌ Error processing order created message: {e}")
             channel.basic_nack(delivery_tag=method.delivery_tag, requeue=True)
 
+    @retry(tries=3, delay=1, logger=logger)
+    async def _process_order_with_retry(self, order_id: str, product_name: str, quantity: int) -> tuple[bool, str]:
+        """Process order with retry mechanism for handling transient failures"""
+        async with self._inventory_lock:
+            return self._process_order(order_id, product_name, quantity)
+
+
     def _process_order(self, order_id: str, product_name: str, quantity: int) -> tuple[bool, str]:
         """Process order fulfillment"""
-        try:
-            item = self.data_client.get_inventory_item(product_name)
-            if not item:
-                message = f"Product '{product_name}' not found in inventory"
-                logger.warning(f"⚠️ Order {order_id}: {message}")
-                return False, message
+        item = self.data_client.get_inventory_item(product_name)
+        if not item:
+            message = f"Product '{product_name}' not found in inventory"
+            logger.warning(f"⚠️ Order {order_id}: {message}")
+            return False, message
 
-            available_check = self.data_client.check_availability(product_name, quantity)
-            if not available_check:
-                item = self.data_client.get_inventory_item(product_name)
-                if item:
-                    available = item['quantity'] - item['reservedQuantity']
-                    message = f"Insufficient stock for {product_name}. Available: {available}, Requested: {quantity}"
-                else:
-                    message = f"Could not determine availability for {product_name}"
-                logger.warning(f"⚠️ Order {order_id}: {message}")
-                return False, message
+        available = item['quantity'] - item['reservedQuantity']
+        if available < quantity:
+            message = f"Insufficient stock for {product_name}. Available: {available}, Requested: {quantity}"
+            logger.warning(f"⚠️ Order {order_id}: {message}")
+            return False, message
 
-            logger.info(f"🔄 Order {order_id}: Availability confirmed for {quantity}x {product_name}")
+        logger.info(f"🔄 Order {order_id}: Availability confirmed for {quantity}x {product_name}")
 
-            if not self.data_client.reserve_stock(product_name, quantity):
-                item = self.data_client.get_inventory_item(product_name)
-                if item:
-                    available = item['quantity'] - item['reservedQuantity']
-                    logger.warning(f"⚠️ Order {order_id}: Stock changed during processing - Available: {available}")
-                message = f"Failed to reserve stock for {product_name}"
-                logger.error(f"❌ Order {order_id}: {message}")
-                return False, message
+        new_reserved_quantity = item['reservedQuantity'] + quantity
+        if not self.data_client.update_inventory(product_name, item['quantity'], new_reserved_quantity):
+            message = f"Failed to reserve stock for {product_name}"
+            logger.error(f"❌ Order {order_id}: {message}")
+            return False, message
 
-            if not self.data_client.fulfill_order(product_name, quantity):
-                self.data_client.cancel_reservation(product_name, quantity)
-                message = f"Failed to fulfill order for {product_name}"
-                logger.error(f"❌ Order {order_id}: {message}")
-                return False, message
+        if not self.data_client.fulfill_order(product_name, quantity):
+            self.data_client.cancel_reservation(product_name, quantity)
+            message = f"Failed to fulfill order for {product_name}"
+            logger.error(f"❌ Order {order_id}: {message}")
+            return False, message
 
-            message = f"Successfully fulfilled {quantity}x {product_name}"
-            logger.info(f"✅ Order {order_id}: {message}")
-            return True, message
+        message = f"Successfully fulfilled {quantity}x {product_name}"
+        logger.info(f"✅ Order {order_id}: {message}")
+        return True, message
 
-        except Exception as e:
-            logger.error(f"❌ Error processing order {order_id}: {e}")
-            return False, f"Internal error processing order: {str(e)}"
 
     def _send_order_status_update(self, order_id: str, status: str, message: str) -> None:
         """Send order status update via RabbitMQ"""

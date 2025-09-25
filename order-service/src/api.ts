@@ -72,35 +72,8 @@ class OrderService {
     console.log('📁 Database operations delegated to data-service');
   }
 
-  async loadDatabase(): Promise<OrderDatabase> {
-    try {
-      const response = await axios.get(`${this.dataServiceUrl}/orders`);
-      const orders = response.data.orders.map((order: any) => ({
-        ...order,
-        createdAt: new Date(order.createdAt),
-        updatedAt: new Date(order.updatedAt),
-      }));
-
-      if (orders.length > 0) {
-        console.log(`📚 Loaded ${orders.length} orders from data service`);
-      }
-
-      return { orders, lastId: orders.length };
-    } catch (error) {
-      console.error('❌ Error loading orders from data service:', error);
-      throw error;
-    }
-  }
-
-  async saveDatabase(db: OrderDatabase): Promise<void> {
-    // Note: Individual order operations are handled by data-service
-    // This method is kept for compatibility but doesn't perform file operations
-    console.log(`💾 Database state synchronized via data-service API`);
-  }
 
   async createOrder(request: OrderCreateRequest): Promise<Order> {
-    const db = await this.loadDatabase();
-
     // Find product in catalog
     const product = this.products.find(
       (p) => p.name.toLowerCase() === request.productName.toLowerCase()
@@ -198,10 +171,20 @@ class OrderService {
   }
 
   async getAllOrders(): Promise<Order[]> {
-    const db = await this.loadDatabase();
-    return db.orders.sort(
-      (a, b) => b.createdAt.getTime() - a.createdAt.getTime()
-    );
+    try {
+      const response = await axios.get(`${this.dataServiceUrl}/orders`);
+      const orders = response.data.orders.map((order: any) => ({
+        ...order,
+        createdAt: new Date(order.createdAt),
+        updatedAt: new Date(order.updatedAt),
+      }));
+      return orders.sort(
+        (a, b) => b.createdAt.getTime() - a.createdAt.getTime()
+      );
+    } catch (error) {
+      console.error('❌ Error loading orders from data service:', error);
+      throw error;
+    }
   }
 
   async updateOrderStatus(
@@ -209,29 +192,7 @@ class OrderService {
     status: OrderStatus,
     message?: string
   ): Promise<Order | null> {
-    const db = await this.loadDatabase();
-    const order = db.orders.find((o) => o.id === orderId);
-
-    if (!order) {
-      return null;
-    }
-
-    const oldStatus = order.status;
-    console.log(`🔄 Updating order ${orderId} from ${oldStatus} to ${status}`);
-
-    const freshDb = await this.loadDatabase();
-    const freshOrder = freshDb.orders.find((o) => o.id === orderId);
-
-    if (!freshOrder) {
-      console.warn(`⚠️ Order ${orderId} not found after reload`);
-      return null;
-    }
-
-    if (freshOrder.status !== oldStatus) {
-      console.log(
-        `🔀 Order ${orderId} status changed during processing: ${oldStatus} -> ${freshOrder.status}`
-      );
-    }
+    console.log(`🔄 Updating order ${orderId} to ${status}`);
 
     try {
       const response = await axios.put(
@@ -246,21 +207,27 @@ class OrderService {
         throw new Error('Failed to update order status in data service');
       }
 
-      order.status = status;
-      order.updatedAt = new Date();
-      if (message) {
-        order.notes = (order.notes ? order.notes + '\n' : '') + message;
+      const updatedOrder = response.data.order;
+      updatedOrder.createdAt = new Date(updatedOrder.createdAt);
+      updatedOrder.updatedAt = new Date(updatedOrder.updatedAt);
+
+      if (process.env.NODE_ENV !== 'test') {
+        console.log(`📝 Order ${orderId} status updated to: ${status}`);
       }
+
+      return updatedOrder;
     } catch (error) {
+      const axiosError = error as any;
+      if (
+        axios.isAxiosError(axiosError) &&
+        axiosError.response?.status === 404
+      ) {
+        console.warn(`⚠️ Order ${orderId} not found in data service`);
+        return null;
+      }
       console.error('❌ Failed to update order status in data service:', error);
       throw error;
     }
-
-    if (process.env.NODE_ENV !== 'test') {
-      console.log(`📝 Order ${orderId} status updated to: ${status}`);
-    }
-
-    return order;
   }
 
   getProductCatalog(): Product[] {
