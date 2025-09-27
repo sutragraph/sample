@@ -1,6 +1,7 @@
 import express, { Request, Response, NextFunction } from 'express';
 import cors from 'cors';
 import { v4 as uuidv4 } from 'uuid';
+import { Mutex } from 'async-mutex';
 import axios, { AxiosError } from 'axios';
 import {
   Order,
@@ -58,6 +59,7 @@ app.use((err: Error, req: Request, res: Response, next: NextFunction) => {
 class OrderService {
   private dataServiceUrl: string;
   private products: Product[] = [];
+  private orderCreationMutex = new Mutex();
 
   constructor(dataServiceUrl: string) {
     this.dataServiceUrl = dataServiceUrl;
@@ -99,7 +101,8 @@ class OrderService {
   }
 
   async createOrder(request: OrderCreateRequest): Promise<Order> {
-    const db = await this.loadDatabase();
+    return await this.orderCreationMutex.runExclusive(async () => {
+      const db = await this.loadDatabase();
 
     // Find product in catalog
     const product = this.products.find(
@@ -168,6 +171,7 @@ class OrderService {
       );
     }
     return order;
+    });
   }
 
   async getOrder(orderId: string): Promise<Order | null> {

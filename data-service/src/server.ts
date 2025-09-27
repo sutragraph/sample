@@ -1,6 +1,7 @@
 import express, { Request, Response, NextFunction } from 'express';
 import cors from 'cors';
 import fs from 'fs/promises';
+import { Mutex } from 'async-mutex';
 import path from 'path';
 
 interface InventoryItem {
@@ -48,6 +49,7 @@ class DataService {
   private inventoryPath: string;
   private cachedOrders: OrderDatabase | null = null;
   private cachedInventory: InventoryDatabase | null = null;
+  private inventoryMutex = new Mutex();
 
   constructor() {
     this.ordersPath = path.join(__dirname, '../data/orders.json');
@@ -251,63 +253,69 @@ class DataService {
   }
 
   async reserveStock(productName: string, quantity: number): Promise<boolean> {
-    const db = await this.loadInventory();
-    const item = db.inventory.find(
-      (i) => i.productName.toLowerCase() === productName.toLowerCase()
-    );
+    return await this.inventoryMutex.runExclusive(async () => {
+      const db = await this.loadInventory();
+      const item = db.inventory.find(
+        (i) => i.productName.toLowerCase() === productName.toLowerCase()
+      );
 
-    if (!item) {
-      return false;
-    }
+      if (!item) {
+        return false;
+      }
 
-    const available = item.quantity - item.reservedQuantity;
-    if (available < quantity) {
-      return false;
-    }
+      const available = item.quantity - item.reservedQuantity;
+      if (available < quantity) {
+        return false;
+      }
 
-    item.reservedQuantity += quantity;
-    item.lastUpdated = new Date().toISOString();
+      item.reservedQuantity += quantity;
+      item.lastUpdated = new Date().toISOString();
 
-    await this.saveInventory(db);
-    return true;
+      await this.saveInventory(db);
+      return true;
+    });
   }
 
   async fulfillOrder(productName: string, quantity: number): Promise<boolean> {
-    const db = await this.loadInventory();
-    const item = db.inventory.find(
-      (i) => i.productName.toLowerCase() === productName.toLowerCase()
-    );
+    return await this.inventoryMutex.runExclusive(async () => {
+      const db = await this.loadInventory();
+      const item = db.inventory.find(
+        (i) => i.productName.toLowerCase() === productName.toLowerCase()
+      );
 
-    if (!item || item.reservedQuantity < quantity) {
-      return false;
-    }
+      if (!item || item.reservedQuantity < quantity) {
+        return false;
+      }
 
-    item.quantity -= quantity;
-    item.reservedQuantity -= quantity;
-    item.lastUpdated = new Date().toISOString();
+      item.quantity -= quantity;
+      item.reservedQuantity -= quantity;
+      item.lastUpdated = new Date().toISOString();
 
-    await this.saveInventory(db);
-    return true;
+      await this.saveInventory(db);
+      return true;
+    });
   }
 
   async cancelReservation(
     productName: string,
     quantity: number
   ): Promise<boolean> {
-    const db = await this.loadInventory();
-    const item = db.inventory.find(
-      (i) => i.productName.toLowerCase() === productName.toLowerCase()
-    );
+    return await this.inventoryMutex.runExclusive(async () => {
+      const db = await this.loadInventory();
+      const item = db.inventory.find(
+        (i) => i.productName.toLowerCase() === productName.toLowerCase()
+      );
 
-    if (!item) {
-      return false;
-    }
+      if (!item) {
+        return false;
+      }
 
-    item.reservedQuantity = Math.max(0, item.reservedQuantity - quantity);
-    item.lastUpdated = new Date().toISOString();
+      item.reservedQuantity = Math.max(0, item.reservedQuantity - quantity);
+      item.lastUpdated = new Date().toISOString();
 
-    await this.saveInventory(db);
-    return true;
+      await this.saveInventory(db);
+      return true;
+    });
   }
 }
 
