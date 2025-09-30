@@ -2,6 +2,7 @@ import express, { Request, Response, NextFunction } from 'express';
 import cors from 'cors';
 import fs from 'fs/promises';
 import path from 'path';
+import { lock } from 'proper-lockfile';
 
 interface InventoryItem {
   productId: string;
@@ -66,9 +67,17 @@ class DataService {
   }
 
   private async saveOrders(orders: OrderDatabase): Promise<void> {
-    const tempData = JSON.stringify(orders, null, 2);
-    await fs.writeFile(this.ordersPath, tempData);
-    this.cachedOrders = orders;
+    let release: (() => Promise<void>) | null = null;
+    try {
+      release = await lock(this.ordersPath, { retries: 5 });
+      const tempData = JSON.stringify(orders, null, 2);
+      await fs.writeFile(this.ordersPath, tempData);
+      this.cachedOrders = orders;
+    } finally {
+      if (release) {
+        await release();
+      }
+    }
   }
 
   private async loadInventory(): Promise<InventoryDatabase> {
@@ -83,9 +92,17 @@ class DataService {
   }
 
   private async saveInventory(inventory: InventoryDatabase): Promise<void> {
-    const tempData = JSON.stringify(inventory, null, 2);
-    await fs.writeFile(this.inventoryPath, tempData);
-    this.cachedInventory = inventory;
+    let release: (() => Promise<void>) | null = null;
+    try {
+      release = await lock(this.inventoryPath, { retries: 5 });
+      const tempData = JSON.stringify(inventory, null, 2);
+      await fs.writeFile(this.inventoryPath, tempData);
+      this.cachedInventory = inventory;
+    } finally {
+      if (release) {
+        await release();
+      }
+    }
   }
 
   private getDefaultInventory(): InventoryDatabase {
